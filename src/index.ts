@@ -10,7 +10,7 @@ import { duration } from './parsers/duration.js';
 import { recurrence, toRRule } from './parsers/recurrence.js';
 import { holiday } from './parsers/holiday.js';
 import { alignEnd, groupFragments, isDayOnly, isTimeOnly, isWeekdayOnly, merge, resolve } from './resolve.js';
-import { fromWallClock, toWallClock } from './util/timezone.js';
+import { fromWallClock, toISOWithOffset, toWallClock } from './util/timezone.js';
 import { parseKoreanNumber } from './util/number.js';
 import { toEvent, type ParsedEvent } from './event.js';
 import { isPastClause } from './tense.js';
@@ -69,7 +69,7 @@ function dedupe(frags: Fragment[]): Fragment[] {
 export function parseAll(text: string, options?: ParseOptions): ParseResult[] {
   const opts = withDefaults(options);
   const timezone = options?.timezone;
-  if (timezone === undefined) return parseLocal(text, opts);
+  if (timezone === undefined) return parseLocal(text, opts).map((r) => withInterval(r));
   // 그 시간대의 벽시계로 계산하고, 결과를 실제 시점으로 되돌린다 (util/timezone.ts)
   const local = parseLocal(text, { ...opts, referenceDate: toWallClock(opts.referenceDate, timezone) });
   return local.map((r) => {
@@ -80,8 +80,14 @@ export function parseAll(text: string, options?: ParseOptions): ParseResult[] {
     if (r.ambiguity) {
       out.ambiguity = { ...r.ambiguity, alternatives: r.ambiguity.alternatives.map((a) => fromWallClock(a, timezone)) };
     }
-    return out;
+    return withInterval(out, timezone);
   });
+}
+
+/** end가 있으면 ISO 8601 기간 문자열을 붙인다. 시간대 변환이 끝난 실제 시점으로 만든다 */
+function withInterval(r: ParseResult, timezone?: string): ParseResult {
+  if (!r.end) return r;
+  return { ...r, interval: `${toISOWithOffset(r.date, timezone)}/${toISOWithOffset(r.end, timezone)}` };
 }
 
 /** 실행 환경의 로컬 시간대로 계산 */

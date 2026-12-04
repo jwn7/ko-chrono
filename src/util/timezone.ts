@@ -57,3 +57,20 @@ export function fromWallClock(wall: Date, timeZone: string): Date {
   const second = offsetAt(asUtc - first, timeZone);
   return new Date(asUtc - second);
 }
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * 시점을 ISO 8601 로컬 시각 + 오프셋으로. 초는 쓰지 않는다 (파서가 분 단위까지만 만든다).
+ * 시간대가 없으면 실행 환경의 시간대. 2026-10-30T14:00+09:00
+ */
+export function toISOWithOffset(instant: Date, timeZone?: string): string {
+  const t = instant.getTime();
+  const [y, m0, d, h, mi] = timeZone
+    ? fieldsAt(t, timeZone)
+    : [instant.getFullYear(), instant.getMonth(), instant.getDate(), instant.getHours(), instant.getMinutes()];
+  const offsetMin = timeZone ? Math.round(offsetAt(t, timeZone) / 60000) : -instant.getTimezoneOffset();
+  const sign = offsetMin < 0 ? '-' : '+';
+  const abs = Math.abs(offsetMin);
+  return `${y}-${pad(m0 + 1)}-${pad(d)}T${pad(h)}:${pad(mi)}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}

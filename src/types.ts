@@ -125,6 +125,11 @@ export interface ParseResult {
   date: Date;
   /** 구간의 끝. "~까지", "A부터 B까지" 인 경우만 */
   end?: Date;
+  /**
+   * end가 있을 때 date~end를 ISO 8601 기간 문자열로. 오프셋은 timezone 옵션(없으면 실행 환경)의 것.
+   * '2026-10-30T14:00+09:00/2026-11-01T23:59+09:00'. LLM 도구 호출이나 다른 언어로 넘길 때 쓴다
+   */
+  interval?: string;
   /** 입력에서 날짜로 인식된 부분 */
   text: string;
   /** 입력 내 위치 */

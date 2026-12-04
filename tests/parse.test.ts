@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parse, parseAll } from '../src/index.js';
+import { parse, parseAll, parseEvent } from '../src/index.js';
 
 // 기준: 2026-10-30 (금) 14:00
 const ref = new Date(2026, 9, 30, 14, 0);
@@ -1078,4 +1078,34 @@ describe('과거형 문장 (규칙 37)', () => {
     const r = parse('새벽 3시에 깨서 못 잤어', { referenceDate: new Date(Date.UTC(2026, 9, 30, 5)), timezone: 'Asia/Seoul' });
     expect([r!.date, r!.tense]).toEqual([new Date(Date.UTC(2026, 9, 29, 18)), 'past']);
   });
+});
+
+describe('ISO 8601 기간 문자열 (interval)', () => {
+  // 서울 기준 2026-10-30(금) 14:00 = UTC 05:00
+  const at = new Date(Date.UTC(2026, 9, 30, 5));
+  const seoul = (s: string) => parse(s, { referenceDate: at, timezone: 'Asia/Seoul' });
+  it('이번 주 안에', () => expect(seoul('이번 주 안에')!.interval).toBe('2026-10-30T14:00+09:00/2026-11-01T23:59+09:00'));
+  it('내일 오후 3시부터 5시까지', () =>
+    expect(seoul('내일 오후 3시부터 5시까지')!.interval).toBe('2026-10-31T15:00+09:00/2026-10-31T17:00+09:00'));
+  it('11월 1일부터 3일까지', () =>
+    expect(seoul('11월 1일부터 3일까지')!.interval).toBe('2026-11-01T00:00+09:00/2026-11-03T23:59+09:00'));
+  it('오늘부터 3일간', () => expect(seoul('오늘부터 3일간')!.interval).toBe('2026-10-30T00:00+09:00/2026-11-01T23:59+09:00'));
+  it('어제까지 (지난 마감은 한 시점)', () =>
+    expect(seoul('어제까지')!.interval).toBe('2026-10-29T23:59+09:00/2026-10-29T23:59+09:00'));
+  it('내일 오후 3시 (구간이 아니면 없음)', () => expect(seoul('내일 오후 3시')!.interval).toBeUndefined());
+  it('매주 월요일 (반복도 끝이 없으면 없음)', () => expect(seoul('매주 월요일')!.interval).toBeUndefined());
+  it('이번 주 안에 (UTC)', () =>
+    expect(parse('이번 주 안에', { referenceDate: at, timezone: 'UTC' })!.interval).toBe('2026-10-30T05:00+00:00/2026-11-01T23:59+00:00'));
+  it('이번 주 안에 (America/New_York, 서머타임 끝나는 주)', () =>
+    expect(parse('이번 주 안에', { referenceDate: at, timezone: 'America/New_York' })!.interval).toBe(
+      '2026-10-30T01:00-04:00/2026-11-01T23:59-05:00'));
+  it('시간대 옵션 없으면 실행 환경의 오프셋', () => {
+    const r = p('이번 주 안에')!;
+    const [a, b] = r.interval!.split('/');
+    expect(a).toMatch(/^2026-10-30T14:00[+-]\d{2}:\d{2}$/);
+    expect([new Date(a), new Date(b)]).toEqual([r.date, r.end]);
+  });
+  it('parseEvent에도', () =>
+    expect(parseEvent('다음주 금요일까지 보고서 제출', { referenceDate: at, timezone: 'Asia/Seoul' }).interval).toBe(
+      '2026-10-30T14:00+09:00/2026-11-06T23:59+09:00'));
 });

@@ -8,6 +8,8 @@ export interface ParsedEvent {
   date: Date | null;
   /** 구간의 끝이나 마감 */
   end?: Date;
+  /** end가 있을 때 ISO 8601 기간 문자열 ('2026-10-30T14:00+09:00/2026-11-06T23:59+09:00') */
+  interval?: string;
   hasTime: boolean;
   /** 반복 일정이면 그 규칙 */
   recurrence?: Recurrence;
@@ -41,6 +43,7 @@ export function toEvent(text: string, results: ParseResult[]): ParsedEvent {
   if (!first) return { title, date: null, hasTime: false };
   const event: ParsedEvent = { title, date: first.date, hasTime: first.hasTime };
   if (first.end) event.end = first.end;
+  if (first.interval) event.interval = first.interval;
   if (first.recurrence) event.recurrence = first.recurrence;
   if (first.ambiguity) event.ambiguity = first.ambiguity;
   if (first.tense) event.tense = first.tense;

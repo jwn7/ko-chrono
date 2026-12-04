@@ -118,7 +118,7 @@ parse('내일 오후 3시', { timezone: 'Asia/Seoul' }); // 서울 기준 오후
 | `parse(text, options?)` | 처음 찾은 `ParseResult`, 없으면 `null` |
 | `parseAll(text, options?)` | 찾은 `ParseResult` 전부 |
 | `parseDate(text, options?)` | `parse(...)?.date` |
-| `parseEvent(text, options?)` | `{ title, date, end?, hasTime, recurrence? }` |
+| `parseEvent(text, options?)` | `{ title, date, end?, interval?, hasTime, recurrence? }` |
 | `toICS(result, options?)` | `.ics` 문자열. 옵션은 `title`, `timezone`, `durationMinutes` |
 
 `ParseResult`
@@ -127,6 +127,7 @@ parse('내일 오후 3시', { timezone: 'Asia/Seoul' }); // 서울 기준 오후
 |---|---|
 | `date` | 찾은 시점. 구간이면 시작, 마감이면 기준 시각 |
 | `end` | 구간의 끝이나 마감 |
+| `interval` | `end`가 있을 때 ISO 8601 기간 문자열. `'2026-10-30T14:00+09:00/2026-11-01T23:59+09:00'`. LLM 도구 호출 결과나 다른 언어로 넘길 때 |
 | `text`, `index` | 문장에서 찾은 부분과 그 위치 |
 | `hasTime` | 시각까지 말했는지. `false`면 `date`는 `defaultHour`시 |
 | `recurrence` | 반복 일정 정보 (`rrule` 포함) |

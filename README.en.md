@@ -105,7 +105,7 @@ Phrases that aren't dates, like "3일 연속" (3 days in a row), "주 5일 근�
 | `parse(text, options?)` | The first `ParseResult`, or `null` |
 | `parseAll(text, options?)` | Every `ParseResult` in the sentence |
 | `parseDate(text, options?)` | `parse(...)?.date` |
-| `parseEvent(text, options?)` | `{ title, date, end?, hasTime, recurrence? }` |
+| `parseEvent(text, options?)` | `{ title, date, end?, interval?, hasTime, recurrence? }` |
 | `toICS(result, options?)` | An `.ics` string. Options: `title`, `timezone`, `durationMinutes` |
 
 `ParseResult`
@@ -114,6 +114,7 @@ Phrases that aren't dates, like "3일 연속" (3 days in a row), "주 5일 근�
 |---|---|
 | `date` | The resolved time. Start of a range; the reference time for a deadline |
 | `end` | End of a range, or the deadline |
+| `interval` | When `end` is set, an ISO 8601 interval string: `'2026-10-30T14:00+09:00/2026-11-01T23:59+09:00'`. Handy as an LLM tool-call result or for other languages |
 | `text`, `index` | The matched part of the sentence and its position |
 | `hasTime` | Whether a time of day was given. If `false`, `date` is at `defaultHour` |
 | `recurrence` | Recurrence info, including `rrule` |
