@@ -1,6 +1,7 @@
-import type { Ambiguity, Components, Fragment, ParseResult, ResolveOptions, WeekStart } from './types.js';
+import type { Ambiguity, Components, Fragment, Grain, ParseResult, ResolveOptions, WeekStart } from './types.js';
 import { toRRule } from './parsers/recurrence.js';
 import { lunarHoliday, lunarToSolar } from './util/lunarHolidays.js';
+import { addBusinessDays } from './holidays.js';
 
 function startOfWeek(d: Date, weekStart: WeekStart): Date {
   const r = new Date(d);
@@ -47,13 +48,13 @@ const JOINER = /^(?:\s|,|에|의|엔|은|는|도|쯤|경|께|부터)*$/;
 export function groupFragments(fragments: Fragment[], text: string): Fragment[][] {
   const sorted = [...fragments].sort((a, b) => a.index - b.index);
   const groups: Fragment[][] = [];
-  for (const f of sorted) {
+  for (const [i, f] of sorted.entries()) {
     const g = groups[groups.length - 1];
     if (g) {
       const last = g[g.length - 1];
       const between = text.slice(last.index + last.text.length, f.index);
       const conflict = hasConflict(merge(g.map((x) => x.components)), f.components);
-      if (JOINER.test(between) && !conflict) {
+      if (JOINER.test(between) && !conflict && !opensNext(f, sorted[i + 1], between, text)) {
         g.push(f);
         continue;
       }
@@ -61,6 +62,16 @@ export function groupFragments(fragments: Fragment[], text: string): Fragment[][
     groups.push([f]);
   }
   return groups;
+}
+
+/**
+ * "5월부터 2020년 10월까지"의 "2020년"은 앞의 "5월"이 아니라 뒤의 "10월"과 한 날짜다.
+ * "부터" 뒤에 연도만 있고 바로 다음 조각이 월이면 새 묶음을 시작한다.
+ */
+function opensNext(f: Fragment, next: Fragment | undefined, between: string, text: string): boolean {
+  if (!between.includes('부터') || f.components.year === undefined || f.components.month !== undefined || !next) return false;
+  const gap = text.slice(f.index + f.text.length, next.index);
+  return /^\s*$/.test(gap) && next.components.month !== undefined;
 }
 
 export function merge(list: Components[]): Components {
@@ -71,6 +82,17 @@ const DATE_KEYS: (keyof Components)[] = [
   'year', 'yearOffset', 'month', 'day', 'dayOffset', 'weekOffset', 'weekday', 'monthOffset', 'monthPart',
   'lunar', 'lunarDate',
 ];
+
+/** n 영업일(business) 또는 n 평일(weekday) 뒤 */
+function shiftWorkingDays(d: Date, n: number, mode: 'business' | 'weekday'): Date | null {
+  if (mode === 'business') return addBusinessDays(d, n);
+  const out = new Date(d);
+  for (let left = n; left > 0; ) {
+    out.setDate(out.getDate() + 1);
+    if (out.getDay() !== 0 && out.getDay() !== 6) left--;
+  }
+  return out;
+}
 
 /** 날짜 정보 없이 시각만 있는 조각인지 ("5시까지", "17:00") */
 export function isTimeOnly(c: Components): boolean {
@@ -91,6 +113,86 @@ export function isWeekdayOnly(c: Components): boolean {
 /** 날짜 정보가 "N일"뿐인 조각인지 ("3일까지") */
 export function isDayOnly(c: Components): boolean {
   return c.day !== undefined && DATE_KEYS.every((k) => k === 'day' || c[k] === undefined);
+}
+
+/** 일·초중말·N째 주·요일 없이 달까지만 있는 조각인지 ("12월", "2027년 2월") */
+export function isMonthOnly(c: Components): boolean {
+  return (
+    c.month !== undefined &&
+    c.day === undefined &&
+    c.monthPart === undefined &&
+    c.weekday === undefined &&
+    c.nthWeek === undefined &&
+    !c.sameDay
+  );
+}
+
+/**
+ * 표현의 단위 (F3). 작은 단위부터 본다: 시각이 있으면 time, 하루를 가리키는 말이 있으면 day,
+ * 초·중순·말은 month, 주만 있으면 week, 달까지면 month, 해만이면 year
+ */
+export function grainOf(c: Components, hasTime: boolean): Grain {
+  if (hasTime) return 'time';
+  if (c.span) return c.span.unit === 'day' ? 'day' : c.span.unit;
+  const day =
+    c.day !== undefined || c.weekday !== undefined || c.dayOffset !== undefined || c.weekend ||
+    c.lunar !== undefined || c.lunarDate !== undefined || c.recur !== undefined || c.sameDay;
+  if (day) return 'day';
+  if (c.monthPart !== undefined) return 'month';
+  if (c.weekOffset !== undefined || c.nthWeek !== undefined) return 'week';
+  if (c.month !== undefined || c.monthOffset !== undefined) return 'month';
+  if (c.year !== undefined || c.yearOffset !== undefined) return 'year';
+  return 'day';
+}
+
+/**
+ * ranges 옵션 (F3): 주·달·해 표현의 시작과 끝(마지막 날 23:59). 하루·시각이면 undefined.
+ * 초·중순·말은 1~10 / 11~20 / 21~말일 (루프 가정, .loop/research/2026-12-05-grain.md)
+ */
+export function periodRange(c: Components, grain: Grain, date: Date): { start: Date; end: Date } | undefined {
+  const y = date.getFullYear(), m0 = date.getMonth();
+  const at = (yy: number, mm: number, dd: number, h = 0, mi = 0) => new Date(yy, mm, dd, h, mi);
+  if (grain === 'week') return { start: date, end: at(y, m0, date.getDate() + 6, 23, 59) };
+  if (grain === 'year') return { start: at(y, 0, 1), end: at(y, 11, 31, 23, 59) };
+  if (grain !== 'month') return undefined;
+  // "올해 초", "연말": 해의 초·말은 그 달(1월·12월) 전체
+  if (c.yearPart) return { start: at(y, m0, 1), end: monthEnd(date) };
+  if (c.monthPart === 'start') return { start: at(y, m0, 1), end: at(y, m0, 10, 23, 59) };
+  if (c.monthPart === 'middle') return { start: at(y, m0, 11), end: at(y, m0, 20, 23, 59) };
+  if (c.monthPart === 'end') return { start: at(y, m0, 21), end: monthEnd(date) };
+  return { start: at(y, m0, 1), end: monthEnd(date) };
+}
+
+/** ranges 옵션: "이번 주 초반·중반·후반" = 월~수 / 수~목 / 목~일 (루프 가정). monday는 그 주의 첫날 */
+export function weekPartRange(monday: Date, part: 'start' | 'middle' | 'end'): { start: Date; end: Date } {
+  const [from, to] = part === 'start' ? [0, 2] : part === 'middle' ? [2, 3] : [3, 6];
+  const y = monday.getFullYear(), m0 = monday.getMonth(), d0 = monday.getDate();
+  return { start: new Date(y, m0, d0 + from), end: new Date(y, m0, d0 + to, 23, 59) };
+}
+
+/**
+ * "앞으로 사흘 동안" = 내일 ~ 사흘 뒤 23:59, "지난 5년 동안" = 5년 전 같은 날 ~ 어제 23:59 (오늘은 빼고 센다).
+ * 달·해는 같은 날을 유지하고, 그 달에 없는 날이면 말일 (규칙 24와 같은 기준)
+ */
+function resolveSpan(group: Fragment[], s: NonNullable<Components['span']>, ref: Date): ParseResult {
+  const y = ref.getFullYear(), m0 = ref.getMonth(), d0 = ref.getDate();
+  const k = s.n * s.dir;
+  const far =
+    s.unit === 'day' ? new Date(y, m0, d0 + k) :
+    s.unit === 'week' ? new Date(y, m0, d0 + 7 * k) :
+    s.unit === 'month' ? sameDayIn(y, m0 + k, d0) : sameDayIn(y + k, m0, d0);
+  const [start, end] = s.dir === 1
+    ? [new Date(y, m0, d0 + 1), new Date(far.getFullYear(), far.getMonth(), far.getDate(), 23, 59)]
+    : [far, new Date(y, m0, d0 - 1, 23, 59)];
+  const last = group[group.length - 1];
+  const result: ParseResult = { date: start, end, text: '', index: group[0].index, hasTime: false };
+  (result as ParseResult & { _end: number })._end = last.index + last.text.length;
+  return result;
+}
+
+/** 그 달 말일 23:59 */
+export function monthEnd(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), lastDayOfMonth(d.getFullYear(), d.getMonth()), 23, 59);
 }
 
 /**
@@ -127,7 +229,9 @@ function hasConflict(a: Components, b: Components): boolean {
   const dayConflict = both(dayKeys) && !weekdayNote(a, b) && !weekdayNote(b, a);
   // 규칙 34: "다음주부터 매주 월요일"의 날짜는 반복의 시작·끝이라 따로 해석한 뒤 parseAll이 묶는다
   const recurVsDate = (a.recur !== undefined && has(b, dateKeys)) || (b.recur !== undefined && has(a, dateKeys));
-  return dayConflict || both(timeKeys) || dateVsRel || recurVsDate;
+  // "11월부터 2월까지", "2026년 11월부터 2027년 2월까지": 월·연도를 둘 다 말했으면 서로 다른 날짜다
+  const monthConflict = both(['month', 'monthOffset']) || both(['year', 'yearOffset']);
+  return dayConflict || both(timeKeys) || dateVsRel || recurVsDate || monthConflict;
 }
 
 export function resolve(group: Fragment[], opts: ResolveOptions): ParseResult | null {
@@ -141,6 +245,7 @@ export function resolve(group: Fragment[], opts: ResolveOptions): ParseResult | 
     if (c.weekOffset !== undefined && c.weekday === undefined) c.sameDay = true;
   }
   if (c.recur) return resolveRecurrence(group, c, opts);
+  if (c.span) return resolveSpan(group, c.span, ref);
   let d = new Date(ref);
   d.setSeconds(0, 0);
   let dateSet = false;
@@ -271,7 +376,12 @@ export function resolve(group: Fragment[], opts: ResolveOptions): ParseResult | 
       d = new Date(ref);
       d.setHours(0, 0, 0, 0);
     }
-    d.setDate(d.getDate() + c.dayOffset);
+    if (c.businessDays) {
+      // "영업일 기준 3일", "주말 빼고 3일": 오늘은 세지 않고 다음 영업일(평일)부터 센다. 음력 표 밖이면 null
+      const moved = shiftWorkingDays(d, c.dayOffset, c.businessDays);
+      if (!moved) return null;
+      d = moved;
+    } else d.setDate(d.getDate() + c.dayOffset);
     dateSet = true;
   }
 
@@ -348,11 +458,14 @@ export function resolve(group: Fragment[], opts: ResolveOptions): ParseResult | 
   return result;
 }
 
-/** 날짜 표현이 가리키는 기간의 마지막 시각. "이번 주" → 일요일, "이번달" → 말일, "올해" → 12/31, 그 외는 그날 23:59 */
+/** 날짜 표현이 가리키는 기간의 마지막 시각. "이번 주" → 일요일, "이번달"·"12월" → 말일, "올해" → 12/31, 그 외는 그날 23:59 */
 function periodEnd(d: Date, c: Components): Date {
   let end = new Date(d);
   if (c.weekOffset !== undefined && c.weekday === undefined) end.setDate(end.getDate() + 6);
   else if (c.monthOffset !== undefined && c.monthPart === undefined && c.day === undefined && !c.sameDay)
+    end = new Date(end.getFullYear(), end.getMonth(), lastDayOfMonth(end.getFullYear(), end.getMonth()));
+  // "12월까지", "11월 안에", "11월부터 2월까지"의 끝 = 그 달 말일 (규칙 38). 일·초중말·N째 주·요일이 붙으면 그날
+  else if (isMonthOnly(c))
     end = new Date(end.getFullYear(), end.getMonth(), lastDayOfMonth(end.getFullYear(), end.getMonth()));
   else if ((c.year !== undefined || c.yearOffset !== undefined) && c.month === undefined && !c.sameDay)
     end = new Date(end.getFullYear(), 11, 31);
@@ -460,6 +573,7 @@ function ambiguityOf(c: Components, d: Date, dateSet: boolean, opts: ResolveOpti
     alt.setHours(d.getHours(), d.getMinutes(), 0, 0);
     if (alt.getTime() !== d.getTime()) return { reason: 'next-weekday', alternatives: [alt] };
   }
+  if (c.approximateDay) return { reason: 'approximate-day', alternatives: [] };
   if (c.approximate) return { reason: 'approximate-time', alternatives: [] };
   return undefined;
 }

@@ -1,6 +1,6 @@
 {
   "name": "ko-chrono",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "한국어 자연어 날짜/시간 파서 — '다음주 화요일 오후 3시' → Date. Korean natural language date/time parser for JavaScript/TypeScript: relative dates, weekdays, deadlines, recurring events (RRULE), lunar holidays, ICS export. Zero dependencies.",
   "type": "module",
   "main": "./dist/cjs/index.js",
@@ -31,6 +31,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
+    "dataset": "vitest run tests/dataset.test.ts -u",
     "playground": "npm run build && npx serve ."
   },
   "keywords": [

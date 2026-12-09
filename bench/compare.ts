@@ -112,9 +112,11 @@ async function claude(client: Anthropic, c: Case): Promise<LlmRun> {
     system: SYSTEM,
     messages: [{ role: 'user', content: c.text }],
     output_config: { effort: EFFORT, format: { type: 'json_schema', schema: SCHEMA } },
-    // 안전 분류기가 거절하면 같은 요청을 다른 모델로 다시 돌린다 (서버 측 fallback)
-    betas: ['server-side-fallback-2026-06-01'],
-    fallbacks: [{ model: 'claude-opus-4-8' }],
+    // 안전 분류기가 거절하면 같은 요청을 다른 모델로 다시 돌린다 (서버 측 fallback).
+    // Haiku 등은 fallbacks를 받지 않아 400이 나므로 Opus일 때만 붙인다.
+    ...(MODEL.startsWith('claude-opus')
+      ? { betas: ['server-side-fallback-2026-06-01'], fallbacks: [{ model: 'claude-opus-4-8' }] }
+      : {}),
   });
   const ms = performance.now() - t;
   let answer: Answer = { start: null, end: null };

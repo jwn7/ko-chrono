@@ -4,3 +4,6 @@ dist/
 *.log
 bench/.llm-cache.json
 .claude/
+
+# 자동 개발 루프 기록 (loop/* 브랜치에만 둔다)
+.loop/

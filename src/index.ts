@@ -9,17 +9,32 @@ import { time } from './parsers/time.js';
 import { duration } from './parsers/duration.js';
 import { recurrence, toRRule } from './parsers/recurrence.js';
 import { holiday } from './parsers/holiday.js';
-import { alignEnd, groupFragments, isDayOnly, isTimeOnly, isWeekdayOnly, merge, resolve } from './resolve.js';
+import { businessDay } from './parsers/businessDay.js';
+import { span } from './parsers/span.js';
+import { alignEnd, grainOf, groupFragments, periodRange, weekPartRange, isDayOnly, isMonthOnly, isTimeOnly, isWeekdayOnly, merge, monthEnd, resolve } from './resolve.js';
 import { fromWallClock, toISOWithOffset, toWallClock } from './util/timezone.js';
 import { parseKoreanNumber } from './util/number.js';
 import { toEvent, type ParsedEvent } from './event.js';
+import { toChange, type ParsedChange } from './change.js';
 import { isPastClause } from './tense.js';
 
-export type { Ambiguity, Frequency, ParseOptions, ParseResult, Recurrence, WeekStart } from './types.js';
+export type { Ambiguity, Frequency, Grain, ParseOptions, ParseResult, Recurrence, WeekStart } from './types.js';
 export type { ParsedEvent } from './event.js';
+export type { ChangeAction, ParsedChange } from './change.js';
 export { toICS, type ICSOptions } from './ics.js';
+export { format, type FormatOptions } from './format.js';
+export {
+  addBusinessDays,
+  holidaysIn,
+  isBusinessDay,
+  isHoliday,
+  nextBusinessDay,
+  type Holiday,
+  type HolidayKind,
+  type HolidayOptions,
+} from './holidays.js';
 
-const PARSERS = [relativeDay, offset, weekday, absoluteDate, relativeMonth, relativeYear, time, duration, recurrence, holiday];
+const PARSERS = [relativeDay, offset, weekday, absoluteDate, relativeMonth, relativeYear, time, duration, recurrence, holiday, businessDay];
 
 // "~까지" / "~부터" 접미 감지. "3시~5시"의 "~"도 시작 표시로 본다. "다음주 중", "오늘 중에"도 마감
 const UNTIL = /^\s*(전까지|까지|이내|안에|안으로|내로|중으로|중에(?![가-힣])|중(?![가-힣]))/;
@@ -35,11 +50,15 @@ const SAME_CLAUSE = /^(?:\s|에|엔|은|는|도|쯤)*$/;
 // "총 8회", "10번 반복", "총 열 번". "매일 3번"은 하루 횟수일 수 있어 "총"이나 "반복"이 있을 때만
 const COUNT = /^[\s,]*(?:총\s*(\d{1,3}|[한두세네다섯여섯일곱여덟아홉열스무]+)\s*(?:번|회)(?:\s*반복)?|(\d{1,3}|[한두세네다섯여섯일곱여덟아홉열스무]+)\s*(?:번|회)\s*반복)/;
 
+// 주 표현 바로 뒤의 " 초", " 초반", " 중반", " 후반" ("이번 주 후반에"). "초밥"처럼 뒤에 다른 글자가 붙으면 아니다
+const WEEK_PART = /^\s*(초반|초|중반|후반)(?=[에쯤까부은는도엔]|[^가-힣]|$)/;
+
 function withDefaults(opts?: ParseOptions): ResolveOptions {
   return {
     referenceDate: opts?.referenceDate ?? new Date(),
     weekStart: opts?.weekStart ?? 'monday',
     defaultHour: opts?.defaultHour ?? 0,
+    ranges: opts?.ranges ?? false,
   };
 }
 
@@ -92,7 +111,8 @@ function withInterval(r: ParseResult, timezone?: string): ParseResult {
 
 /** 실행 환경의 로컬 시간대로 계산 */
 function parseLocal(text: string, opts: ResolveOptions): ParseResult[] {
-  const frags = dedupe(PARSERS.flatMap((p) => p(text)));
+  // ranges 옵션에서만 읽는 기간 표현 ("앞으로 사흘 동안"). 기본값에서는 지금 결과 그대로
+  const frags = dedupe((opts.ranges ? [...PARSERS, span] : PARSERS).flatMap((p) => p(text)));
   const groups = groupFragments(frags, text);
   const results: ParseResult[] = [];
   const comps: Components[] = [];
@@ -128,8 +148,20 @@ function parseLocal(text: string, opts: ResolveOptions): ParseResult[] {
     const raw = text.slice(g[0].index, end);
     r.index = g[0].index + (raw.length - raw.trimStart().length);
     r.text = raw.trim();
+    const c = merge(g.map((f) => f.components));
+    r.grain = grainOf(c, r.hasTime);
+    // ranges 옵션: 기간의 시작·끝을 붙여 두고, 구간 합치기·반복 묶기가 끝난 뒤 end가 없을 때만 쓴다
+    let range = opts.ranges ? periodRange(c, r.grain, r.date) : undefined;
+    // "이번 주 후반": 주 뒤의 초반·중반·후반은 ranges에서만 읽는다
+    const part = range && r.grain === 'week' ? WEEK_PART.exec(text.slice(end)) : null;
+    if (range && part) {
+      range = weekPartRange(range.start, part[1].startsWith('초') ? 'start' : part[1] === '중반' ? 'middle' : 'end');
+      end += part[0].length;
+      r.text = text.slice(r.index, end).trim();
+    }
+    if (range) (r as ParseResult & { _range?: typeof range })._range = range;
     results.push(r);
-    comps.push(merge(g.map((f) => f.components)));
+    comps.push(c);
     resultGroups.push(g);
   }
 
@@ -162,7 +194,9 @@ function parseLocal(text: string, opts: ResolveOptions): ParseResult[] {
         }
         // "월요일부터 금요일까지": 끝 요일이 시작보다 앞이면 다음 주
         if (isWeekdayOnly(bc) && end < a.date) end.setDate(end.getDate() + 7);
-        if (!b.end && !b.hasTime) end = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59);
+        // "11월~12월": 끝이 달뿐이면 "M월까지"처럼 그 달 말일 (규칙 38)
+        if (!b.end && isMonthOnly(bc)) end = monthEnd(end);
+        else if (!b.end && !b.hasTime) end = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59);
       }
       // "추석 ~ 11월"처럼 끝이 시작보다 앞이면 구간이 아니라 별개 표현
       if (end < a.date) {
@@ -175,7 +209,14 @@ function parseLocal(text: string, opts: ResolveOptions): ParseResult[] {
       merged.push(a);
     }
   }
-  return bindRecurrence(text, merged, mergedGroups, mergedComps, opts);
+  return bindRecurrence(text, merged, mergedGroups, mergedComps, opts).map(withRange);
+}
+
+/** ranges 옵션: 마감·구간·반복이 아닌 기간 표현에만 시작·끝을 채운다 */
+function withRange(r: ParseResult): ParseResult {
+  const { _range: range, ...rest } = r as ParseResult & { _range?: { start: Date; end: Date } };
+  if (!range || rest.end || rest.recurrence) return rest;
+  return { ...rest, date: range.start, end: range.end };
 }
 
 /**
@@ -300,4 +341,32 @@ export function parseDate(text: string, options?: ParseOptions): Date | null {
  */
 export function parseEvent(text: string, options?: ParseOptions): ParsedEvent {
   return toEvent(text, parseAll(text, options));
+}
+
+/**
+ * 일정 변경 문장을 읽는다: 옮기기(reschedule)·밀고 당기기(shift)·취소(cancel). 변경이 아니면 null.
+ *
+ * @example
+ * parseChange('3시에서 4시로 미루자');
+ * // → { action: 'reschedule', from: { date: 오늘 15:00, ... }, to: { date: 오늘 16:00, ... } }
+ *
+ * @example
+ * parseChange('하루 당기자'); // → { action: 'shift', delta: { days: -1 } }
+ * parseChange('회의 취소');   // → { action: 'cancel' }
+ */
+export function parseChange(text: string, options?: ParseOptions): ParsedChange | null {
+  // 새 일정이 시각뿐인지("5시")는 파서 조각으로 본다. 결과의 날짜만으로는 "오늘 5시"와 구별이 안 된다
+  const timeOnly = (r: ParseResult) => isTimeOnly(merge(dedupe(PARSERS.flatMap((p) => p(r.text))).map((f) => f.components)));
+  const timezone = options?.timezone;
+  if (timezone === undefined) return toChange(text, parseAll(text, options), timeOnly);
+  // "내일 8시에서 9시로", "하루 미뤄"의 날짜 계산은 그 시간대의 벽시계로 하고 결과를 실제 시점으로 되돌린다
+  const wall = parseAll(text, options).map((r) => ({ ...r, date: toWallClock(r.date, timezone) }));
+  const c = toChange(text, wall, timeOnly);
+  if (!c) return null;
+  const back = (r: ParseResult | undefined) => r && { ...r, date: fromWallClock(r.date, timezone) };
+  const out: ParsedChange = { action: c.action };
+  if (c.from) out.from = back(c.from);
+  if (c.to) out.to = back(c.to);
+  if (c.delta) out.delta = c.delta;
+  return out;
 }

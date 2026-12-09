@@ -72,3 +72,23 @@ describe('무작위 문장 불변식', () => {
     }
   });
 });
+
+// 규칙 28: 날짜 바로 뒤의 조사는 제목에 남지 않는다. 날짜 × 조사 × 뒷말을 전부 조합해 본다
+describe('날짜 × 조사 → parseEvent 제목', () => {
+  const DATES = ['내일', '모레', '금요일', '다음주', '3시', '오후 3시', '11월 5일', '주말', '다음주 월요일', '그글피'];
+  const PARTICLES = ['에', '엔', '에는', '까지', '까지만', '까지는', '부터', '부터는', '로', '으로', '이', '가', '은', '는', '도', '만', '쯤', '이나', '나', '랑', '이랑', '하고', '과', '와'];
+  const TAILS = ['', ' 회의', ' 연락 줘', ', 보고서 제출'];
+
+  it('제목이 조사로 시작하지 않는다', () => {
+    const bad: string[] = [];
+    for (const date of DATES)
+      for (const p of PARTICLES)
+        for (const tail of TAILS) {
+          const text = date + p + tail;
+          const { title, date: when } = parseEvent(text, { referenceDate: ref });
+          if (!when) continue; // 날짜를 못 찾은 조합(예: 받침과 맞지 않는 조사)은 제목 검사 대상이 아니다
+          if (title === p || title.startsWith(p + ' ') || title.startsWith(p + ',')) bad.push(`${JSON.stringify(text)} → ${JSON.stringify(title)}`);
+        }
+    expect(bad.slice(0, 20)).toEqual([]);
+  });
+});

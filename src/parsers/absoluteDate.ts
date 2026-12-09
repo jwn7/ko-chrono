@@ -11,6 +11,8 @@ const HANGUL = /(?<![가-힣])(유|시|[일이삼사오육칠팔구십]{1,2})월
 const HANGUL_MONTH: Record<string, number> = { 유: 6, 시: 10 };
 // "2027년" 단독 (월이 뒤따르지 않을 때). "26년"은 "26년 동안" 오탐이 있어 4자리만
 const YEAR_ONLY = /(?<!\d)((?:19|20)\d{2})\s*년(?!\s*\d{1,2}\s*월)/g;
+// "2015년 3월", "25년 3월" (연도+월, 일 없음). 연도만 뽑고 월은 MONTH_ONLY·"3월 말"이 뽑아 묶인다. 두 자리 연도도 월 앞에서는 받는다
+const YEAR_BEFORE_MONTH = /(?<!\d)(\d{4}|\d{2})\s*년(?=\s*(\d{1,2})\s*월)/g;
 // "11월" 단독, "5일" 단독
 const MONTH_ONLY = /(?<![\d가-힣])(\d{1,2})\s*월(?!\s*\d{1,2}\s*일|생|세)/g;
 // "5일간", "3일 동안", "3박 4일"은 기간이지 날짜가 아니다. "주 5일 근무"(횟수), "30일 챌린지"도 아니다
@@ -63,6 +65,12 @@ export const absoluteDate: Parser = (text) => {
   for (const m of text.matchAll(YEAR_ONLY)) {
     if (!take(m.index!, m[0].length)) continue;
     out.push({ text: m[0], index: m.index!, components: { year: +m[1] } });
+  }
+  for (const m of text.matchAll(YEAR_BEFORE_MONTH)) {
+    // 없는 달("2015년 32월")이면 연도도 잡지 않는다
+    if (+m[2] < 1 || +m[2] > 12) continue;
+    if (!take(m.index!, m[0].length)) continue;
+    out.push({ text: m[0], index: m.index!, components: { year: expandYear(m[1]) } });
   }
   for (const m of text.matchAll(MONTH_ONLY)) {
     if (!take(m.index!, m[0].length)) continue;

@@ -19,21 +19,32 @@ export interface ParsedEvent {
   tense?: 'past';
 }
 
-// 날짜 바로 뒤에 붙은 조사: "3시에", "모레까지는", "주말엔"
-const TRAILING_PARTICLE = /^(?:에는|에도|에|엔|은|는|도|까지는|까지|부터|쯤|께|경)(?=[\s,.!?]|$)/;
+// 날짜 바로 뒤에 붙은 조사: "3시에", "모레까지는", "주말엔", "내일로", "금요일으로", "내일이", "내일만", "월요일이나 화요일", "3시랑 5시"
+// 뒤에 공백·구두점·끝이 와야 조사다 ("내일이사", "3시가량"은 그대로). 긴 것을 앞에 (까지만 > 까지, 이나 > 이)
+const TRAILING_PARTICLE =
+  /^(?:에는|에도|에|엔|까지는|까지만|까지|부터는|부터|으로는|으로|로는|로|이나|나|이랑|랑|하고|과|와|마다|만|은|는|이|가|도|쯤|께|경)(?=[\s,.!?]|$)/;
+
+// 두 날짜 사이에만 있는 연결어: "월요일 또는 화요일", "3시 혹은 4시", "월요일 아니면 화요일"
+const BETWEEN_DATES = /^\s+(?:또는|혹은|아니면|내지)\s+$/;
 
 /**
  * 문장에서 날짜로 인식된 부분과 거기 붙은 조사를 빼서 제목을 만든다 (규칙 28).
  * 장소("강남역에서")나 동사("만나기")는 그대로 남긴다.
  */
 export function toEvent(text: string, results: ParseResult[]): ParsedEvent {
+  // 지울 구간: 날짜 + 바로 뒤 조사, 그리고 두 날짜 사이의 "또는"·"혹은"·"아니면"
+  const spans = [...results]
+    .sort((a, b) => a.index - b.index)
+    .map((r) => {
+      const end = r.index + r.text.length;
+      return [r.index, end + (TRAILING_PARTICLE.exec(text.slice(end))?.[0].length ?? 0)];
+    });
+  for (let i = spans.length - 1; i > 0; i--) {
+    if (BETWEEN_DATES.test(text.slice(spans[i - 1][1], spans[i][0]))) spans[i - 1][1] = spans[i][0];
+  }
   let rest = text;
   // 뒤에서부터 지워야 앞쪽 index가 어긋나지 않는다
-  for (const r of [...results].sort((a, b) => b.index - a.index)) {
-    const after = rest.slice(r.index + r.text.length);
-    const particle = TRAILING_PARTICLE.exec(after)?.[0] ?? '';
-    rest = rest.slice(0, r.index) + ' ' + after.slice(particle.length);
-  }
+  for (const [start, end] of spans.reverse()) rest = rest.slice(0, start) + ' ' + rest.slice(end);
   const title = rest
     .replace(/\s+/g, ' ')
     .replace(/\s+([,.!?])/g, '$1')

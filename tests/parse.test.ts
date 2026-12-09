@@ -23,6 +23,71 @@ describe('상대 일', () => {
     expect(r!.text).toBe('내일 오후 3시');
     expect(r!.hasTime).toBe(true);
   });
+  // 어젯밤·지난밤·간밤 = 어제 밤 (낱말 전체를 잡는다)
+  it('어젯밤 일 기억나?', () => {
+    const r = p('어젯밤 일 기억나?');
+    expect(r!.date).toEqual(d(2026, 10, 29, 21));
+    expect(r!.text).toBe('어젯밤');
+  });
+  it('어젯밤 11시에 잤어', () => expect(p('어젯밤 11시에 잤어')!.date).toEqual(d(2026, 10, 29, 23)));
+  it('지난밤 꿈 얘기', () => expect(p('지난밤 꿈 얘기')!.date).toEqual(d(2026, 10, 29, 21)));
+  it('간밤에 눈이 왔다', () => expect(p('간밤에 눈이 왔다')!.text).toBe('간밤'));
+  it('어젯밤 회식 정산', () => expect(parseEvent('어젯밤 회식 정산', { referenceDate: ref })!.title).toBe('회식 정산'));
+  // 밤새·밤하늘처럼 WORD가 막는 밤 앞에서는 "지난"도 잡지 않는다
+  it('지난밤새 고생했어', () => expect(p('지난밤새 고생했어')).toBeNull());
+  it('시간밤', () => expect(p('시간밤')!.text).toBe('밤'));
+  // 엊저녁 = 어제 저녁 (낱말 전체를 잡는다)
+  it('엊저녁에 만났어', () => {
+    const r = p('엊저녁에 만났어');
+    expect(r!.date).toEqual(d(2026, 10, 29, 19));
+    expect(r!.text).toBe('엊저녁');
+  });
+  it('엊저녁 모임 후기', () => expect(parseEvent('엊저녁 모임 후기', { referenceDate: ref })!.title).toBe('모임 후기'));
+  // 그그저께·그그제 = 그끄저께와 같은 사흘 전 (규칙 40, 낱말 전체를 잡는다)
+  it('그그저께', () => {
+    const r = p('그그저께');
+    expect(r!.date).toEqual(d(2026, 10, 27));
+    expect(r!.text).toBe('그그저께');
+  });
+  it('그그제 일 기억나', () => expect(p('그그제 일 기억나')!.date).toEqual(d(2026, 10, 27)));
+  it('그그저께 3시', () => expect(p('그그저께 3시')!.date).toEqual(d(2026, 10, 27, 15)));
+  // 엊그제·엊그저께 = 이틀 전 (규칙 40, 낱말 전체를 잡아 제목에 "엊"이 남지 않게)
+  it('엊그제 만났어', () => {
+    const r = p('엊그제 만났어');
+    expect(r!.date).toEqual(d(2026, 10, 28));
+    expect(r!.text).toBe('엊그제');
+  });
+  it('엊그저께 봤는데', () => expect(p('엊그저께 봤는데')!.text).toBe('엊그저께'));
+  it('엊그제 산 책', () => expect(parseEvent('엊그제 산 책', { referenceDate: ref })!.title).toBe('산 책'));
+  // 엊그제는 사전 뜻이 "바로 며칠 전"이라 이틀 전은 어림: ambiguity approximate-day (규칙 40)
+  it('엊그제 만났어 (approximate-day)', () => expect(p('엊그제 만났어')!.ambiguity).toEqual({ reason: 'approximate-day', alternatives: [] }));
+  it('엊그저께 봤는데 (approximate-day)', () => expect(p('엊그저께 봤는데')!.ambiguity?.reason).toBe('approximate-day'));
+  // 모호성이 겹치면 meridiem → next-weekday → approximate-day → approximate-time 순
+  it('엊그제 저녁', () => expect(p('엊그제 저녁')!.ambiguity?.reason).toBe('approximate-day'));
+  it('엊그제 3시', () => expect(p('엊그제 3시')!.ambiguity?.reason).toBe('meridiem'));
+  it('그저께 만났어', () => expect(p('그저께 만났어')!.ambiguity).toBeUndefined());
+});
+
+describe('그끄저께 / 그끄제 / 그글피', () => {
+  it('그끄저께 갔어', () => {
+    const r = p('그끄저께 갔어')!;
+    expect(r.date).toEqual(d(2026, 10, 27));
+    expect(r.text).toBe('그끄저께');
+    expect(r.tense).toBe('past');
+  });
+  it('그끄제 만났어', () => expect(p('그끄제 만났어')!.date).toEqual(d(2026, 10, 27)));
+  it('그글피에 보자', () => {
+    const r = p('그글피에 보자')!;
+    expect(r.date).toEqual(d(2026, 11, 3));
+    expect(r.text).toBe('그글피');
+  });
+  it('그글피 오후 3시', () => expect(p('그글피 오후 3시')!.date).toEqual(d(2026, 11, 3, 15)));
+  it('그글피까지 제출', () => {
+    const r = p('그글피까지 제출')!;
+    expect(r.date).toEqual(ref);
+    expect(r.end).toEqual(d(2026, 11, 3, 23, 59));
+  });
+  it('그글피 회의', () => expect(parseEvent('그글피 회의', { referenceDate: ref })!.title).toBe('회의'));
 });
 
 describe('N단위 뒤/전', () => {
@@ -206,6 +271,69 @@ describe('오탐 방지', () => {
   it('3시간 뒤 (정상)', () => expect(p('3시간 뒤')!.date).toEqual(d(2026, 10, 30, 17)));
 });
 
+describe('날짜가 아닌 합성어', () => {
+  it('오늘날 기술은', () => expect(p('오늘날 기술은')).toBeNull());
+  it('오늘날의 한국', () => expect(p('오늘날의 한국')).toBeNull());
+  it('오늘 날씨 좋다', () => expect(p('오늘 날씨 좋다')!.date).toEqual(d(2026, 10, 30)));
+  it('오늘날씨 좋다', () => expect(p('오늘날씨 좋다')!.date).toEqual(d(2026, 10, 30)));
+  it('오늘날짜 알려줘', () => expect(p('오늘날짜 알려줘')!.date).toEqual(d(2026, 10, 30)));
+  it('저녁놀이 예쁘다', () => expect(p('저녁놀이 예쁘다')).toBeNull());
+  it('저녁노을 봤어', () => expect(p('저녁노을 봤어')).toBeNull());
+  it('아침놀 사진', () => expect(p('아침놀 사진')).toBeNull());
+  it('아침노을이 붉다', () => expect(p('아침노을이 붉다')).toBeNull());
+  it('아침형 인간', () => expect(p('아침형 인간')).toBeNull());
+  it('저녁형 인간이야', () => expect(p('저녁형 인간이야')).toBeNull());
+  it('주말부부야', () => expect(p('주말부부야')).toBeNull());
+  it('저녁 놀러 가자', () => expect(p('저녁 놀러 가자')!.date).toEqual(d(2026, 10, 30, 19)));
+  it('저녁놀러 가자', () => expect(p('저녁놀러 가자')!.date).toEqual(d(2026, 10, 30, 19)));
+  it('저녁형님 오셨어', () => expect(p('저녁형님 오셨어')).not.toBeNull());
+  it('주말부터 시작', () => expect(p('주말부터 시작')!.date).toEqual(d(2026, 10, 31)));
+  // 규칙 39: 인사 꾸밈말 바로 뒤의 주말은 날짜가 아니다
+  it('좋은 주말 보내세요', () => expect(p('좋은 주말 보내세요')).toBeNull());
+  it('즐거운 주말 되세요', () => expect(p('즐거운 주말 되세요')).toBeNull());
+  it('행복한주말 보내', () => expect(p('행복한주말 보내')).toBeNull());
+  it('즐거운 주말에 만나자', () => expect(p('즐거운 주말에 만나자')).toBeNull());
+  it('주말 잘 보내', () => expect(p('주말 잘 보내')!.date).toEqual(d(2026, 10, 31)));
+  it('좋은 소식은 주말에', () => expect(p('좋은 소식은 주말에')!.date).toEqual(d(2026, 10, 31)));
+  // 규칙 39: 인사 꾸밈말 바로 뒤의 아침·저녁·밤도 시각이 아니다
+  it('좋은 아침이야', () => expect(p('좋은 아침이야')).toBeNull());
+  it('편안한 밤 되세요', () => expect(p('편안한 밤 되세요')).toBeNull());
+  it('행복한 저녁 보내', () => expect(p('행복한 저녁 보내')).toBeNull());
+  it('좋은 아침, 9시 회의 잊지 마', () => {
+    const r = p('좋은 아침, 9시 회의 잊지 마');
+    expect(r!.date).toEqual(d(2026, 10, 31, 9));
+    expect(r!.text).toBe('9시');
+  });
+  it('멋진 밤 9시에 보자', () => expect(p('멋진 밤 9시에 보자')!.date).toEqual(d(2026, 10, 30, 21)));
+  it('아침에 보자', () => expect(p('아침에 보자')!.date).toEqual(d(2026, 10, 31, 8)));
+  // 규칙 41: 밤하늘·밤길은 시각이 아니다. 밤바다는 지금처럼 밤
+  it('밤하늘 예쁘다', () => expect(p('밤하늘 예쁘다')).toBeNull());
+  it('밤길 조심해', () => expect(p('밤길 조심해')).toBeNull());
+  it('밤길에 만나', () => expect(p('밤길에 만나')).toBeNull());
+  it('오늘 밤하늘 봤어', () => {
+    const r = p('오늘 밤하늘 봤어');
+    expect(r!.text).toBe('오늘');
+    expect(r!.hasTime).toBe(false);
+  });
+  it('밤바다 보러 가자', () => expect(p('밤바다 보러 가자')!.date).toEqual(d(2026, 10, 30, 21)));
+  // 규칙 41: 점심값은 시각이 아니다
+  it('점심값 줄게', () => expect(p('점심값 줄게')).toBeNull());
+  it('점심값은 내가', () => expect(p('점심값은 내가')).toBeNull());
+  it('내일 점심값 보내줄게', () => {
+    const r = p('내일 점심값 보내줄게');
+    expect(r!.text).toBe('내일');
+    expect(r!.hasTime).toBe(false);
+  });
+  it('점심 먹자', () => expect(p('점심 먹자')!.date).toEqual(d(2026, 10, 31, 12)));
+  // 규칙 41: "어제오늘 일"(최근의 일)은 날짜가 아니다. 띄어 쓴 "어제 오늘"과 "어제오늘 일정"은 날짜
+  it('어제오늘 일이 아니야', () => expect(p('어제오늘 일이 아니야')).toBeNull());
+  it('어제오늘 일도 아닌데', () => expect(p('어제오늘 일도 아닌데')).toBeNull());
+  it('어제 오늘 다 바빴어', () => expect(p('어제 오늘 다 바빴어')!.text).toBe('어제'));
+  it('어제오늘 일정 확인', () => expect(p('어제오늘 일정 확인')!.text).toBe('어제'));
+  it('어제오늘의 일이 아니다', () => expect(p('어제오늘의 일이 아니다')).toBeNull());
+  it('어제오늘의 일정', () => expect(p('어제오늘의 일정')!.text).toBe('어제'));
+});
+
 describe('내내', () => {
   it('이번 주 내내', () => {
     const r = p('이번 주 내내 비 온대');
@@ -277,6 +405,33 @@ describe('기간 마감', () => {
   it('이번 주 안에', () => expect(p('이번 주 안에')!.end).toEqual(d(2026, 11, 1, 23, 59)));
   it('다음주 중으로', () => expect(p('다음주 중으로')!.end).toEqual(d(2026, 11, 8, 23, 59)));
   it('이번달 안에', () => expect(p('이번달 안에')!.end).toEqual(d(2026, 10, 31, 23, 59)));
+  // "M월까지"·"M월 안에"·"M월 내내"의 끝은 그 달 말일 23:59 (규칙 38, "M월 말까지"와 같은 기준)
+  it('12월까지 제출', () => {
+    const r = p('12월까지 제출');
+    expect(r!.date).toEqual(ref);
+    expect(r!.end).toEqual(d(2026, 12, 31, 23, 59));
+  });
+  it('2월까지', () => expect(p('2월까지')!.end).toEqual(d(2027, 2, 28, 23, 59)));
+  it('2027년 2월까지', () => expect(p('2027년 2월까지')!.end).toEqual(d(2027, 2, 28, 23, 59)));
+  it('2028년 2월까지', () => expect(p('2028년 2월까지')!.end).toEqual(d(2028, 2, 29, 23, 59)));
+  it('내년 3월까지', () => expect(p('내년 3월까지')!.end).toEqual(d(2027, 3, 31, 23, 59)));
+  it('9월까지', () => expect(p('9월까지')!.end).toEqual(d(2027, 9, 30, 23, 59)));
+  // 이번 달은 말일이 아직 안 지났으니 지난 마감(규칙 30)이 아니라 구간
+  it('10월까지', () => {
+    const r = p('10월까지');
+    expect(r!.date).toEqual(ref);
+    expect(r!.end).toEqual(d(2026, 10, 31, 23, 59));
+  });
+  it('11월 안에', () => expect(p('11월 안에')!.end).toEqual(d(2026, 11, 30, 23, 59)));
+  it('11월 중으로 보고서 제출', () => expect(p('11월 중으로 보고서 제출')!.end).toEqual(d(2026, 11, 30, 23, 59)));
+  it('11월 내내', () => {
+    const r = p('11월 내내');
+    expect(r!.date).toEqual(d(2026, 11, 1));
+    expect(r!.end).toEqual(d(2026, 11, 30, 23, 59));
+  });
+  // 일·N째 주·요일이 붙으면 그날까지 그대로
+  it('12월 15일까지', () => expect(p('12월 15일까지')!.end).toEqual(d(2026, 12, 15, 23, 59)));
+  it('12월 첫째 주 월요일까지', () => expect(p('12월 첫째 주 월요일까지')!.end).toEqual(d(2026, 12, 7, 23, 59)));
   it('올해 안에', () => expect(p('올해 안에')!.end).toEqual(d(2026, 12, 31, 23, 59)));
   it('다음주 월요일까지 (요일은 그대로)', () => expect(p('다음주 월요일까지')!.end).toEqual(d(2026, 11, 2, 23, 59)));
 });
@@ -462,6 +617,94 @@ describe('두 자리 연도', () => {
   it('25-03-01', () => expect(p('25-03-01')!.date).toEqual(d(2025, 3, 1)));
   it('70.5.6', () => expect(p('70.5.6')!.date).toEqual(d(1970, 5, 6)));
   it('26.13.1 (없는 월은 무시)', () => expect(p('26.13.1')).toBeNull());
+});
+
+describe('연도 + 월', () => {
+  // 연도를 말했으면 그 해. 규칙 13(지난 달 → 내년)·37(과거형 → 작년)은 연도가 없을 때만
+  it('2015년 3월에 입사했다', () => {
+    const r = p('2015년 3월에 입사했다');
+    expect(r!.date).toEqual(d(2015, 3, 1));
+    expect(r!.text).toBe('2015년 3월');
+    expect(r!.hasTime).toBe(false);
+  });
+  it('2027년 3월에 출시', () => expect(p('2027년 3월에 출시')!.date).toEqual(d(2027, 3, 1)));
+  it('2017년 4월', () => expect(p('2017년 4월')!.date).toEqual(d(2017, 4, 1)));
+  it('2025년 12월에 갔어', () => expect(p('2025년 12월에 갔어')!.date).toEqual(d(2025, 12, 1)));
+  it('2026년 10월', () => expect(p('2026년 10월')!.date).toEqual(d(2026, 10, 1)));
+  // 두 자리 연도는 바로 뒤에 "N월"이 있을 때만 ("26년 동안"은 기간)
+  it('25년 3월', () => {
+    const r = p('25년 3월');
+    expect(r!.date).toEqual(d(2025, 3, 1));
+    expect(r!.text).toBe('25년 3월');
+  });
+  it('26년 동안', () => expect(p('26년 동안')).toBeNull());
+  // 없는 달이면 연도만 잡지도 않는다
+  it('2015년 32월', () => expect(p('2015년 32월')).toBeNull());
+  it('2015년 0월', () => expect(p('2015년 0월')).toBeNull());
+  it('2027년 3월 말까지', () => {
+    const r = p('2027년 3월 말까지');
+    expect(r!.date).toEqual(ref);
+    expect(r!.end).toEqual(d(2027, 3, 31, 23, 59));
+  });
+  it('2027년 3월 초에', () => expect(p('2027년 3월 초에')!.date).toEqual(d(2027, 3, 1)));
+  it('2027년 3월 중순', () => expect(p('2027년 3월 중순')!.date).toEqual(d(2027, 3, 15)));
+  // 월이 둘이면 한 조각으로 합치지 않고 "A부터 B까지" 구간이 된다 (끝은 "M월까지"와 같이 그 달 말일 23:59, 규칙 38)
+  it('2026년 11월부터 2027년 2월까지', () => {
+    const r = p('2026년 11월부터 2027년 2월까지');
+    expect(r!.date).toEqual(d(2026, 11, 1));
+    expect(r!.end).toEqual(d(2027, 2, 28, 23, 59));
+    expect(r!.text).toBe('2026년 11월부터 2027년 2월까지');
+  });
+  it('11월부터 2월까지', () => {
+    const r = p('11월부터 2월까지');
+    expect(r!.date).toEqual(d(2026, 11, 1));
+    expect(r!.end).toEqual(d(2027, 2, 28, 23, 59));
+  });
+  // "부터" 뒤의 연도는 뒤의 월에 붙는다 (앞의 "5월"이 2028년이 되지 않음)
+  it('5월부터 2028년 10월까지', () => {
+    const r = p('5월부터 2028년 10월까지');
+    expect(r!.date).toEqual(d(2027, 5, 1));
+    expect(r!.end).toEqual(d(2028, 10, 31, 23, 59));
+    expect(r!.text).toBe('5월부터 2028년 10월까지');
+  });
+  it('2027년 1월부터 3월까지', () => {
+    const r = p('2027년 1월부터 3월까지');
+    expect(r!.date).toEqual(d(2027, 1, 1));
+    expect(r!.end).toEqual(d(2027, 3, 31, 23, 59));
+  });
+  // 물결도 "부터~까지"와 같게 끝 달의 말일까지 (규칙 38)
+  it('11월~12월', () => {
+    const r = p('11월~12월');
+    expect(r!.date).toEqual(d(2026, 11, 1));
+    expect(r!.end).toEqual(d(2026, 12, 31, 23, 59));
+  });
+  it('2026년 12월~2027년 2월 공사', () => expect(p('2026년 12월~2027년 2월 공사')!.end).toEqual(d(2027, 2, 28, 23, 59)));
+  // 끝에 일이 있으면 그날까지 그대로
+  it('11월~12월 5일', () => expect(p('11월~12월 5일')!.end).toEqual(d(2026, 12, 5, 23, 59)));
+});
+
+describe('띄어 쓴 지시어 / 이달', () => {
+  // "이달"은 표준 표기(붙여 씀). "이 달", "올 해", "지난 해", "내 후년"은 띄어 쓴 변형
+  it('이 달 말까지', () => {
+    const r = p('이 달 말까지');
+    expect(r!.date).toEqual(ref);
+    expect(r!.end).toEqual(d(2026, 10, 31, 23, 59));
+  });
+  it('이 달 초에', () => expect(p('이 달 초에')!.date).toEqual(d(2026, 10, 1)));
+  it('이달 중순', () => expect(p('이달 중순')!.date).toEqual(d(2026, 10, 15)));
+  it('이달 말까지', () => expect(p('이달 말까지')!.end).toEqual(d(2026, 10, 31, 23, 59)));
+  it('올 해 초', () => expect(p('올 해 초')!.date).toEqual(d(2026, 1, 1)));
+  it('올 해 말에', () => expect(p('올 해 말에')!.date).toEqual(d(2026, 12, 31)));
+  it('지난 해에', () => {
+    const r = p('지난 해에');
+    expect(r!.date).toEqual(d(2025, 1, 1));
+    expect(r!.text).toBe('지난 해');
+  });
+  it('내 후년', () => expect(p('내 후년')!.date).toEqual(d(2028, 1, 1)));
+  // 뒤 글자가 조사·초/말이 아니면 날짜가 아니다 (규칙 10)
+  for (const s of ['이 달력 예쁘다', '이 달걀 얼마', '이 달라요', '같이 달리자', '많이 달라졌네', '이번 달력', '올 해변 가자', '지난 해외여행', '지난 해결책']) {
+    it(`${s} (날짜 아님)`, () => expect(p(s)).toBeNull());
+  }
 });
 
 describe('월', () => {
@@ -810,6 +1053,13 @@ describe('반복 일정의 시작·끝 (규칙 34)', () => {
   it('어제까지 매주 월요일 (지난 마감은 별개)', () => {
     const rs = parseAll('어제까지 매주 월요일', { referenceDate: ref });
     expect(rs.map((r) => r.recurrence?.rrule)).toEqual([undefined, 'FREQ=WEEKLY;BYDAY=MO']);
+  });
+  // "M월까지"의 UNTIL도 그 달 말일 (규칙 38)
+  it('매주 월요일 12월까지', () => {
+    const r = p('매주 월요일 12월까지')!.recurrence!;
+    expect(r.until).toEqual(d(2026, 12, 31, 23, 59));
+    // 시각이 없으면 UNTIL은 날짜만 (규칙 34)
+    expect(r.rrule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231');
   });
   it('구조화된 값', () =>
     expect(p('다음달까지 매주 월요일 9시')!.recurrence).toEqual({
