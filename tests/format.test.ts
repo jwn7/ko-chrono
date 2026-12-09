@@ -49,16 +49,32 @@ describe('상대 말 (style: relative)', () => {
   it('지금', () => expect(rel(ref)).toBe('지금'));
 });
 
-// 왕복: format한 말을 다시 parse하면 원래 시각. 실패하면 문장과 함께 목록으로 보여 준다
+// 서머타임이 끝나는 날(미국은 11월 첫 일요일) 새벽 1시대는 두 번 온다. 같은 벽시계 시각을 다시 만들면
+// 앞의 것이 나오므로, 그와 다르면 뒤의 1시대다. 말("오전 1시")로는 둘을 구별할 수 없어 parse는 앞의 것을 낸다
+const repeated = (x: Date) =>
+  new Date(x.getFullYear(), x.getMonth(), x.getDate(), x.getHours(), x.getMinutes()).getTime() !== x.getTime();
+
+// 왕복: format한 말을 다시 parse하면 원래 시각. 실패하면 문장과 함께 목록으로 보여 준다.
+// 반복되는 1시간은 벽시계 시각이 같으면 맞은 것으로 본다
 function roundTrip(dates: Date[], time?: boolean): string[] {
   const bad: string[] = [];
   for (const x of dates) {
     const s = format(x, { referenceDate: ref, time });
     const r = parse(s, { referenceDate: ref });
-    if (!r || r.date.getTime() !== x.getTime()) bad.push(`${x.toLocaleString('sv')} → "${s}" → ${r ? r.date.toLocaleString('sv') : 'null'}`);
+    const same = r && (r.date.getTime() === x.getTime() || (repeated(x) && r.date.toLocaleString('sv') === x.toLocaleString('sv')));
+    if (!same) bad.push(`${x.toLocaleString('sv')} → "${s}" → ${r ? r.date.toLocaleString('sv') : 'null'}`);
   }
   return bad;
 }
+
+// 반복 시간 처리가 실제로 일하는지: LA에서는 위 범위(-30~+30일)에 반복되는 1시간(15분 간격 4개)이 들어 있다
+it('반복되는 1시간을 알아본다 (LA에서만 4개, 서울·UTC는 0개)', () => {
+  const all = days(-30, 30).flatMap((x) => Array.from({ length: 96 }, (_, k) => new Date(x.getTime() + k * 15 * 60_000)));
+  const n = all.filter(repeated).length;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const want: Record<string, number> = { 'America/Los_Angeles': 4, 'Asia/Seoul': 0, UTC: 0 };
+  if (zone in want) expect(n).toBe(want[zone]);
+});
 const days = (from: number, to: number, h = 0, min = 0) =>
   Array.from({ length: to - from + 1 }, (_, i) => d(2026, 10, 30 + from + i, h, min));
 

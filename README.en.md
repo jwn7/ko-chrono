@@ -108,6 +108,8 @@ format(new Date(2026, 9, 1), { referenceDate: ref });   // '2026년 10월 1일' 
 format(new Date(2026, 9, 30, 2, 30), { referenceDate: ref, style: 'relative' }); // '2시간 30분 뒤' (in 2 hours 30 minutes)
 ```
 
+Seconds are dropped. When daylight saving time ends, one hour happens twice (1 AM in the US). The words can't tell the two apart, so parsing gives back the first one.
+
 By default "11월" (November) and "다음 주" (next week) give only the first day. Pass `ranges: true` to get the whole period. `grain` tells you the unit.
 
 ```ts
